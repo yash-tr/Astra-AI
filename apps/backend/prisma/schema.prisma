@@ -1,0 +1,144 @@
+// Astra AI - Customer Support Database Schema
+// Multi-Agent Support System with Conversation Threading
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// CORE MODELS
+// ============================================================
+
+/// Customer profile for support interactions
+model Customer {
+  customerId    String      @id @default(cuid())
+  emailAddress  String      @unique
+  displayName   String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  
+  threads       Thread[]
+  purchases     Purchase[]
+}
+
+/// Conversation thread between customer and support agents
+model Thread {
+  threadId      String        @id @default(cuid())
+  customerId    String
+  title         String?
+  status        ThreadStatus  @default(ACTIVE)
+  metadata      Json?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  
+  customer      Customer      @relation(fields: [customerId], references: [customerId], onDelete: Cascade)
+  messages      ChatMessage[]
+  
+  @@index([customerId])
+}
+
+/// Individual message within a thread
+model ChatMessage {
+  messageId     String      @id @default(cuid())
+  threadId      String
+  sender        SenderType
+  body          String
+  agentType     String?     // Which specialist handled this (support/orders/billing)
+  timestamp     DateTime    @default(now())
+  
+  thread        Thread      @relation(fields: [threadId], references: [threadId], onDelete: Cascade)
+  
+  @@index([threadId])
+}
+
+// ============================================================
+// E-COMMERCE MODELS (for Order & Billing Agents)
+// ============================================================
+
+/// Customer purchase/order record
+model Purchase {
+  purchaseId    String        @id @default(cuid())
+  customerId    String
+  orderNumber   String        @unique
+  orderStatus   OrderStatus
+  totalAmount   Decimal       @db.Decimal(10, 2)
+  currency      String        @default("USD")
+  items         Json          // Array of purchased items
+  shippingInfo  Json?         // Shipping address and tracking
+  placedAt      DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  
+  customer      Customer      @relation(fields: [customerId], references: [customerId], onDelete: Cascade)
+  transactions  Transaction[]
+  
+  @@index([customerId])
+  @@index([orderNumber])
+}
+
+/// Payment transaction record
+model Transaction {
+  transactionId   String          @id @default(cuid())
+  purchaseId      String
+  referenceNumber String          @unique
+  paymentMethod   String          // credit_card, paypal, etc.
+  paymentStatus   PaymentStatus
+  paidAmount      Decimal         @db.Decimal(10, 2)
+  currency        String          @default("USD")
+  processedAt     DateTime        @default(now())
+  
+  purchase        Purchase        @relation(fields: [purchaseId], references: [purchaseId], onDelete: Cascade)
+  receipt         Receipt?
+  
+  @@index([purchaseId])
+}
+
+/// Invoice/Receipt record
+model Receipt {
+  receiptId       String        @id @default(cuid())
+  transactionId   String        @unique
+  receiptNumber   String        @unique
+  documentUrl     String
+  issuedAt        DateTime      @default(now())
+  
+  transaction     Transaction   @relation(fields: [transactionId], references: [transactionId], onDelete: Cascade)
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+enum ThreadStatus {
+  ACTIVE
+  RESOLVED
+  ARCHIVED
+}
+
+enum SenderType {
+  CUSTOMER
+  AGENT
+  SYSTEM
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+  RETURNED
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
